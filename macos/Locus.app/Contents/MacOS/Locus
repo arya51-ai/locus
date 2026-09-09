@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export PATH="/Library/Frameworks/Python.framework/Versions/3.13/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+
+# macos/Locus.app/Contents/MacOS/Locus → repo root
+ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
+if [ -n "${LOCUS_ROOT:-}" ]; then
+  ROOT="$LOCUS_ROOT"
+fi
+
+LOG="${HOME}/Library/Logs/Locus/locus.log"
+mkdir -p "$(dirname "$LOG")" 2>/dev/null || LOG="$ROOT/data/locus.log"
+
+if [ ! -x "$ROOT/run.sh" ]; then
+  osascript -e 'display dialog "Locus could not find run.sh. Open the cloned repo and launch macos/Locus.app from there." buttons {"OK"} default button 1 with title "Locus"' >/dev/null 2>&1 || true
+  exit 1
+fi
+
+exec "$ROOT/run.sh" --app "$@" >>"$LOG" 2>&1

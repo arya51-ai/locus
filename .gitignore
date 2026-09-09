@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.pyc
+.Python
+data/*.json
+data/pymobiledevice3/
+!data/.gitkeep
+*.log
+.DS_Store
+locus.pid
+dist/
+build/
+*.egg-info/
+.locus-port

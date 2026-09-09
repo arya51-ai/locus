@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Locus</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    :root {
+      --ink: #f3eee4;
+      --muted: #9a9284;
+      --bg: #0e0d0b;
+      --panel: #171512;
+      --line: rgba(243, 238, 228, 0.12);
+      --amber: #e3a008;
+      --green: #7dce7a;
+      --red: #c45c4e;
+      --font: "Iowan Old Style", Palatino, "Times New Roman", serif;
+      --mono: "SF Mono", ui-monospace, Menlo, monospace;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font); overflow: hidden; }
+    #app { display: grid; grid-template-columns: 320px 1fr; height: 100%; }
+    #rail {
+      background: var(--panel);
+      border-right: 1px solid var(--line);
+      padding: 18px 16px;
+      display: flex; flex-direction: column; gap: 14px;
+      overflow: auto;
+    }
+    .brand { display: flex; gap: 10px; align-items: center; }
+    .brand .mark { font-size: 26px; color: var(--amber); }
+    .brand small { display: block; color: var(--muted); font-size: 12px; }
+    .card { border: 1px solid var(--line); border-radius: 14px; padding: 12px; background: #12100e; }
+    .status { display: flex; gap: 10px; align-items: flex-start; }
+    .status .dot { width: 10px; height: 10px; border-radius: 50%; margin-top: 6px; background: #6b665c; }
+    .status.ready .dot { background: var(--green); }
+    .status.simulating .dot { background: var(--amber); }
+    .status.tap_trust .dot, .status.developer_mode .dot, .status.setting_up .dot { background: var(--amber); }
+    .status b { display: block; }
+    .status p { margin: 4px 0 0; color: var(--muted); font-size: 13px; line-height: 1.4; }
+    #reset {
+      width: 100%; border: 0; border-radius: 12px; padding: 14px;
+      background: var(--red); color: #fff; font: inherit; font-size: 16px; font-weight: 700; cursor: pointer;
+    }
+    #reset:disabled { opacity: 0.45; cursor: not-allowed; }
+    #reset.busy { opacity: 0.7; }
+    form, .row { display: flex; gap: 8px; }
+    input, select, button, .file {
+      font: inherit; color: var(--ink); background: #1b1916;
+      border: 1px solid var(--line); border-radius: 10px; padding: 10px;
+    }
+    button, .file { cursor: pointer; }
+    #search { flex: 1; }
+    #results { display: flex; flex-direction: column; gap: 4px; }
+    #results button { text-align: left; }
+    #results small { display: block; color: var(--muted); font-size: 11px; }
+    h2 { margin: 0 0 8px; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+    #place-list { list-style: none; margin: 0; padding: 0; }
+    #place-list li { display: flex; gap: 6px; margin: 6px 0; }
+    #place-list .jump { flex: 1; text-align: left; }
+    #map-wrap { position: relative; }
+    #map { height: 100%; }
+    .overlay {
+      position: absolute; inset: 0; z-index: 500;
+      background: rgba(14,13,11,0.72); display: flex; align-items: center; justify-content: center;
+      text-align: center; padding: 24px;
+    }
+    .overlay.hidden, .hidden { display: none !important; }
+    .toast {
+      position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%);
+      z-index: 800; background: #1b1916; border: 1px solid var(--line);
+      padding: 12px 16px; border-radius: 12px; max-width: 520px;
+    }
+    .stick-wrap { position: absolute; left: 16px; bottom: 16px; z-index: 600; background: var(--panel); padding: 12px; border-radius: 18px; border: 1px solid var(--line); }
+    .stick { width: 120px; height: 120px; border-radius: 50%; background: #0d0c0b; position: relative; touch-action: none; }
+    .knob { width: 42px; height: 42px; border-radius: 50%; background: var(--amber); position: absolute; left: 39px; top: 39px; }
+    #coords { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+    .help ol { margin: 0; padding-left: 18px; color: var(--muted); font-size: 13px; line-height: 1.45; }
+    .help li { margin: 6px 0; }
+    .leaflet-tile-pane { filter: invert(0.92) hue-rotate(180deg) saturate(0.35) brightness(0.95); }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <aside id="rail">
+      <div class="brand">
+        <span class="mark">◎</span>
+        <div><strong>Locus</strong><small>Click the map. Reset before you unplug.</small></div>
+      </div>
+      <div class="card">
+        <div id="status" class="status no_phone">
+          <span class="dot"></span>
+          <div>
+            <b id="status-phase">Starting…</b>
+            <p id="status-detail">Opening the phone connection.</p>
+          </div>
+        </div>
+      </div>
+      <button id="reset" type="button">Reset to real GPS</button>
+      <form id="search-form">
+        <input id="search" type="search" placeholder="City, stadium, place…" />
+        <button type="submit">Go</button>
+      </form>
+      <div id="results"></div>
+      <div class="card">
+        <div class="row" style="justify-content:space-between;align-items:center">
+          <h2>Saved</h2>
+          <button id="save-here" type="button">Save pin</button>
+        </div>
+        <ul id="place-list"></ul>
+      </div>
+      <div class="card help">
+        <h2>Connect</h2>
+        <ol>
+          <li>USB-C data cable, straight into the Mac. No dongle.</li>
+          <li>Unlock the iPhone. Tap Trust.</li>
+          <li>Wait until this panel says <b>Ready</b>.</li>
+          <li>Click the map or search. Walk with the joystick.</li>
+          <li>Hit <b>Reset to real GPS</b>, then unplug. Already unplugged? Restart the iPhone.</li>
+        </ol>
+      </div>
+      <div id="coords">—</div>
+      <label class="file">Import GPX<input id="gpx" type="file" accept=".gpx,application/gpx+xml" /></label>
+      <button id="devmode" type="button" class="hidden">Enable Developer Mode</button>
+    </aside>
+    <div id="map-wrap">
+      <div id="map"></div>
+      <div id="gate" class="overlay">Waiting for the iPhone. Plug in a data cable and unlock it.</div>
+      <div id="toast" class="toast hidden"></div>
+      <div class="stick-wrap">
+        <div id="stick" class="stick"><div id="knob" class="knob"></div></div>
+        <label>Speed
+          <select id="speed">
+            <option value="1.4">Walk</option>
+            <option value="4.5">Jog</option>
+            <option value="13">Drive</option>
+            <option value="28">Highway</option>
+          </select>
+        </label>
+      </div>
+    </div>
+  </div>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    const PHASE = { no_phone: "No iPhone", tap_trust: "Tap Trust", developer_mode: "Developer Mode", setting_up: "Setting up…", ready: "Ready" };
+    const $ = (id) => document.getElementById(id);
+    let lastState = null;
+    const map = L.map("map").setView([38.58, -121.49], 11);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "&copy; OSM", maxZoom: 19 }).addTo(map);
+    const pin = L.marker([38.58, -121.49], { draggable: true }).addTo(map);
+
+    function toast(text) {
+      const el = $("toast");
+      el.textContent = text;
+      el.classList.remove("hidden");
+      clearTimeout(toast._t);
+      toast._t = setTimeout(() => el.classList.add("hidden"), 6000);
+    }
+    async function api(path, options) {
+      const res = await fetch(path, options);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || res.statusText);
+      return data;
+    }
+    function canSet(state) {
+      return state && (state.phase === "ready" || state.simulated || state.demo);
+    }
+    function render(state) {
+      lastState = state;
+      const simulating = !!state.simulated;
+      $("status").className = "status " + state.phase + (simulating ? " simulating" : "");
+      $("status-phase").textContent = simulating ? "Spoofing" : (state.demo && state.phase === "ready" ? "Demo · Ready" : (PHASE[state.phase] || state.phase));
+      $("status-detail").textContent = state.detail || "";
+      $("devmode").classList.toggle("hidden", !state.can_enable_developer_mode);
+      $("reset").disabled = !state.demo && state.phase === "no_phone";
+      $("gate").classList.toggle("hidden", canSet(state));
+      $("gate").textContent = state.detail || "Waiting for the iPhone.";
+      const lat = state.lat ?? pin.getLatLng().lat;
+      const lon = state.lon ?? pin.getLatLng().lng;
+      $("coords").textContent = lat.toFixed(5) + ", " + lon.toFixed(5) + (simulating ? "  ·  spoofed" : "  ·  preview");
+      const list = $("place-list");
+      list.innerHTML = "";
+      (state.places || []).forEach((place) => {
+        const li = document.createElement("li");
+        const jump = document.createElement("button");
+        jump.className = "jump";
+        jump.textContent = place.name;
+        jump.onclick = () => goTo(place.lat, place.lon, place.name);
+        const x = document.createElement("button");
+        x.textContent = "×";
+        x.onclick = async () => { await api("/api/places/" + place.id, { method: "DELETE" }); poll(); };
+        li.append(jump, x);
+        list.append(li);
+      });
+    }
+    async function goTo(lat, lon, label) {
+      pin.setLatLng([lat, lon]);
+      map.setView([lat, lon], Math.max(map.getZoom(), 15));
+      try {
+        const state = await api("/api/location", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ lat, lon, label }),
+        });
+        render(state);
+        toast("Phone moved to " + (label || "that pin") + ". Reset before you unplug.");
+      } catch (err) {
+        toast(String(err.message || err));
+      }
+    }
+    async function poll() {
+      try {
+        const state = await api("/api/state");
+        render(state);
+        if (state.lat != null) pin.setLatLng([state.lat, state.lon]);
+      } catch (err) {
+        $("status-detail").textContent = String(err.message || err);
+      }
+    }
+    map.on("click", (event) => {
+      if (!canSet(lastState)) { toast("Wait until Ready, then click."); return; }
+      goTo(event.latlng.lat, event.latlng.lng, "Map click");
+    });
+    pin.on("dragend", () => {
+      const { lat, lng } = pin.getLatLng();
+      goTo(lat, lng, "Dragged pin");
+    });
+    $("search-form").onsubmit = async (event) => {
+      event.preventDefault();
+      const q = $("search").value.trim();
+      if (!q) return;
+      $("results").innerHTML = "<button type='button'>Searching…</button>";
+      try {
+        const data = await api("/api/search?q=" + encodeURIComponent(q));
+        $("results").innerHTML = "";
+        if (!data.results.length) { $("results").innerHTML = "<button type='button'>No places found</button>"; return; }
+        data.results.forEach((item) => {
+          const btn = document.createElement("button");
+          const name = item.name.split(",")[0];
+          btn.innerHTML = "<strong>" + name + "</strong><small>" + item.name + "</small>";
+          btn.onclick = () => { $("results").innerHTML = ""; goTo(item.lat, item.lon, name); };
+          $("results").append(btn);
+        });
+      } catch (err) {
+        $("results").innerHTML = "<button type='button'>" + err.message + "</button>";
+      }
+    };
+    $("reset").onclick = async () => {
+      $("reset").classList.add("busy");
+      $("reset").textContent = "Resetting…";
+      try {
+        const state = await api("/api/clear", { method: "POST" });
+        render(state);
+        toast("Reset sent. Open Maps on the iPhone. If it is still stuck, restart the phone.");
+      } catch (err) {
+        toast(String(err.message || err));
+      } finally {
+        $("reset").classList.remove("busy");
+        $("reset").textContent = "Reset to real GPS";
+      }
+    };
+    $("save-here").onclick = async () => {
+      const { lat, lng } = pin.getLatLng();
+      const name = prompt("Name this place", (lastState && lastState.label) || "Saved place");
+      if (!name) return;
+      await api("/api/places", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, lat, lon: lng }) });
+      poll();
+    };
+    $("devmode").onclick = async () => { await api("/api/developer-mode", { method: "POST" }); poll(); };
+    $("gpx").onchange = async (event) => {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      await api("/api/gpx?speed=" + Number($("speed").value), { method: "POST", headers: { "Content-Type": "application/gpx+xml" }, body: await file.text() });
+      toast("Playing GPX. Reset when you are done.");
+    };
+    const stick = $("stick"), knob = $("knob");
+    let dragging = false;
+    function nudge(nx, ny) {
+      api("/api/nudge", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ nx, ny, speed: Number($("speed").value) }) }).catch(() => {});
+    }
+    function setKnob(nx, ny) { knob.style.left = (39 + nx * 32) + "px"; knob.style.top = (39 + ny * 32) + "px"; }
+    function fromPointer(event) {
+      const r = stick.getBoundingClientRect();
+      const x = event.clientX - r.left - r.width / 2;
+      const y = event.clientY - r.top - r.height / 2;
+      const mag = Math.min(1, Math.hypot(x, y) / 44);
+      const nx = (x / (Math.hypot(x, y) || 1)) * mag;
+      const ny = (y / (Math.hypot(x, y) || 1)) * mag;
+      setKnob(nx, ny); nudge(nx, ny);
+    }
+    stick.onpointerdown = (event) => { dragging = true; stick.setPointerCapture(event.pointerId); fromPointer(event); };
+    stick.onpointermove = (event) => { if (dragging) fromPointer(event); };
+    stick.onpointerup = stick.onpointercancel = () => { dragging = false; setKnob(0, 0); nudge(0, 0); };
+    poll();
+    setInterval(poll, 1500);
+  </script>
+</body>
+</html>

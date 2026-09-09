@@ -1,0 +1,25 @@
+[project]
+name = "locus"
+version = "1.0.0"
+description = "Mac → iPhone USB location simulator using Apple's official Simulate Location API"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Arya Mehta" }]
+dependencies = [
+  "pymobiledevice3>=4.20.0",
+  "pywebview>=5.0",
+]
+
+[project.scripts]
+locus = "locus.server:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["locus*"]
+
+[tool.setuptools.package-data]
+locus = ["static/*"]

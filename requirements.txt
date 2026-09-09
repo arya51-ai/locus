@@ -1,0 +1,2 @@
+pymobiledevice3>=4.20.0
+pywebview>=5.0
